@@ -544,9 +544,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
   final List<String> forms = ['Piece', 'Tablet', 'Capsule', 'Bottle', 'Can', 'Sachet', 'Pack', 'Box', 'Carton', 'Bag', 'Tube', 'Jar', 'Roll', 'Bundle', 'Syrup', 'Cream', 'Ointment', 'Spray', 'Vial', 'Strip'];
   final List<String> categories = ['General', 'Food', 'Beverages', 'Medicine', 'Supplements', 'Dairy', 'Bakery', 'Cleaning', 'Personal Care', 'Electronics', 'Hardware', 'Clothing', 'Other'];
 
+
   void addProduct() {
-    if (nameCtrl.text.isEmpty || sellingPriceCtrl.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Name and Selling Price required'), backgroundColor: Colors.red));
+    if (nameCtrl.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Name required'), backgroundColor: Colors.red));
+      return;
+    }
+    if (sellingPriceCtrl.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Price required'), backgroundColor: Colors.red));
       return;
     }
     int cnt = counterBox.get('productCount', defaultValue: 0) + 1;
@@ -573,7 +578,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
       'createdAt': FieldValue.serverTimestamp(),
     };
 
-    prodBox.add(data);
+           prodBox.add(data);
+           print('SAVED: ${prodBox.length} products in box');
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('✅ $id saved!'), backgroundColor: Colors.green, duration: const Duration(seconds: 1)));
     FirebaseFirestore.instance.collection('products').doc(id).set(data);
     nameCtrl.clear(); brandCtrl.clear(); sellingPriceCtrl.clear();
