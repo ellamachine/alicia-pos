@@ -574,6 +574,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     };
 
     prodBox.add(data);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('✅ $id saved!'), backgroundColor: Colors.green, duration: const Duration(seconds: 1)));
     FirebaseFirestore.instance.collection('products').doc(id).set(data);
     nameCtrl.clear(); brandCtrl.clear(); sellingPriceCtrl.clear();
     wholesalePriceCtrl.clear(); barcodeCtrl.clear();
@@ -597,7 +598,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Product Name *', border: OutlineInputBorder(), prefixIcon: Icon(Icons.shopping_bag))), const SizedBox(height: 8),
         TextField(controller: brandCtrl, decoration: const InputDecoration(labelText: 'Brand', border: OutlineInputBorder(), prefixIcon: Icon(Icons.branding_watermark))), const SizedBox(height: 8),
         Row(children: [
-          Expanded(child: TextField(controller: sellingPriceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Selling Price *', border: OutlineInputBorder(), prefixIcon: Icon(Icons.price_change)))),
+          Expanded(child: TextField(controller: sellingPriceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Retail Price *', border: OutlineInputBorder(), prefixIcon: Icon(Icons.price_change)))),
           const SizedBox(width: 8),
           Expanded(child: TextField(controller: wholesalePriceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Wholesale Price', border: OutlineInputBorder(), prefixIcon: Icon(Icons.sell)))),
         ]),
@@ -605,8 +606,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
         Row(children: [
           Expanded(child: DropdownButtonFormField<String>(value: unitCtrl.text, decoration: const InputDecoration(labelText: 'Unit', border: OutlineInputBorder()), items: units.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => unitCtrl.text = v!)),
           const SizedBox(width: 8),
-          Expanded(child: DropdownButtonFormField<String>(value: formCtrl.text, decoration: const InputDecoration(labelText: 'Form', border: OutlineInputBorder()), items: forms.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => formCtrl.text = v!)),
+          Expanded(child: TextField(controller: TextEditingController(text: '1'), keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Units/Pack', border: OutlineInputBorder(), prefixIcon: Icon(Icons.inventory_2)))),
         ]),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(value: formCtrl.text, decoration: const InputDecoration(labelText: 'Form', border: OutlineInputBorder()), items: forms.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => formCtrl.text = v!),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(value: categoryCtrl.text, decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder()), items: categories.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => categoryCtrl.text = v!),
         const SizedBox(height: 8),
@@ -633,7 +636,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
           const SizedBox(height: 8),
           TextField(controller: manufacturerCtrl, decoration: const InputDecoration(labelText: 'Manufacturer', border: OutlineInputBorder())),
           const SizedBox(height: 8),
-          DropdownButtonFormField<String>(value: countryCtrl.text, decoration: const InputDecoration(labelText: 'Country', border: OutlineInputBorder()), items: ['Uganda', 'Kenya', 'Tanzania', 'Rwanda', 'India', 'China', 'UK', 'USA', 'Other'].map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => countryCtrl.text = v!),
+          TextField(controller: countryCtrl, decoration: const InputDecoration(labelText: 'Country', border: OutlineInputBorder(), prefixIcon: Icon(Icons.public))),
           const SizedBox(height: 8),
           TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder()), maxLines: 2),
         ],
