@@ -418,7 +418,7 @@ class _POSScreenState extends State<POSScreen> {
       'items': List.from(cart),
       'total': cartTotal,
       'date': DateTime.now().toIso8601String(),
-      'createdAt': FieldValue.serverTimestamp(),
+      'createdAt': DateTime.now().toIso8601String(),
     });
     try { FirebaseFirestore.instance.collection('sales').add({
       'items': List.from(cart),
@@ -574,13 +574,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
       'countryOfOrigin': countryCtrl.text,
       'notes': notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim(),
       'quantity': 0,
-      'createdAt': FieldValue.serverTimestamp(),
+      'createdAt': DateTime.now().toIso8601String(),
     };
 
            prodBox.add(data);
            print('SAVED: ${prodBox.length} products in box');
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('✅ $id saved!'), backgroundColor: Colors.green, duration: const Duration(seconds: 1)));
-      try { FirebaseFirestore.instance.collection('products').doc(id).set(data); } catch (_) {}
+       try { FirebaseFirestore.instance.collection('products').doc(id).set(data); } catch (_) {}
     nameCtrl.clear(); brandCtrl.clear(); sellingPriceCtrl.clear();
     wholesalePriceCtrl.clear(); barcodeCtrl.clear();
     genericCtrl.clear(); compCtrl.clear(); manufacturerCtrl.clear(); notesCtrl.clear();
