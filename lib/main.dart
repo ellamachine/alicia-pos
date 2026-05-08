@@ -514,6 +514,8 @@ class _POSScreenState extends State<POSScreen> {
     ]);
   }
 }
+
+
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key});
   @override State<InventoryScreen> createState() => _InventoryScreenState();
@@ -522,43 +524,29 @@ class InventoryScreen extends StatefulWidget {
 class _InventoryScreenState extends State<InventoryScreen> {
   final prodBox = Hive.box('pb');
   final counterBox = Hive.box('cb');
-  final firestore = FirebaseFirestore.instance;
   final nameCtrl = TextEditingController();
   final brandCtrl = TextEditingController();
+  final sellingPriceCtrl = TextEditingController();
+  final wholesalePriceCtrl = TextEditingController();
+  final unitCtrl = TextEditingController(text: 'pcs');
+  final formCtrl = TextEditingController(text: 'Piece');
+  final categoryCtrl = TextEditingController(text: 'General');
+  final barcodeCtrl = TextEditingController();
+  final reorderCtrl = TextEditingController(text: '5');
+  bool showAdvanced = false;
   final genericCtrl = TextEditingController();
   final compCtrl = TextEditingController();
-  final priceCtrl = TextEditingController();
-  final costCtrl = TextEditingController();
-  final qtyCtrl = TextEditingController();
-  final uomCtrl = TextEditingController(text: 'pcs');
-  final sizeCtrl = TextEditingController();
-  final packCtrl = TextEditingController();
-  final formCtrl = TextEditingController(text: 'Piece');
   final manufacturerCtrl = TextEditingController();
   final countryCtrl = TextEditingController(text: 'Uganda');
-  final batchCtrl = TextEditingController();
-  final barcodeCtrl = TextEditingController();
-  final categoryCtrl = TextEditingController(text: 'General');
-  DateTime? expiryDate;
+  final notesCtrl = TextEditingController();
 
-  final List<String> uomOptions = ['pcs', 'kg', 'g', 'mg', 'L', 'ml', 'cm', 'm', 'dozen', 'pack', 'carton', 'box', 'roll', 'pair', 'set', 'tablet', 'capsule', 'bottle', 'sachet', 'tube', 'vial', 'strip'];
-  final List<String> formOptions = ['Piece', 'Bottle', 'Can', 'Box', 'Carton', 'Sachet', 'Pack', 'Bag', 'Tin', 'Jar', 'Tube', 'Roll', 'Bundle', 'Set', 'Tablet', 'Capsule', 'Syrup', 'Cream', 'Ointment', 'Drops', 'Spray', 'Vial', 'Strip'];
-  final List<String> countryOptions = ['Uganda', 'Kenya', 'Tanzania', 'Rwanda', 'South Africa', 'India', 'China', 'UK', 'USA', 'UAE', 'Other'];
-  final List<String> categoryOptions = ['General', 'Food', 'Beverages', 'Snacks', 'Dairy', 'Bakery', 'Cleaning', 'Personal Care', 'Medicine', 'Supplements', 'Electronics', 'Hardware', 'Clothing', 'Other'];
-
-  Future<void> pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime.now().add(const Duration(days: 365)),
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 3650)),
-    );
-    if (picked != null) setState(() => expiryDate = picked);
-  }
+  final List<String> units = ['pcs', 'kg', 'g', 'mg', 'L', 'ml', 'tablet', 'capsule', 'bottle', 'sachet', 'pack', 'carton', 'box', 'dozen', 'pair', 'roll', 'tube', 'vial', 'strip'];
+  final List<String> forms = ['Piece', 'Tablet', 'Capsule', 'Bottle', 'Can', 'Sachet', 'Pack', 'Box', 'Carton', 'Bag', 'Tube', 'Jar', 'Roll', 'Bundle', 'Syrup', 'Cream', 'Ointment', 'Spray', 'Vial', 'Strip'];
+  final List<String> categories = ['General', 'Food', 'Beverages', 'Medicine', 'Supplements', 'Dairy', 'Bakery', 'Cleaning', 'Personal Care', 'Electronics', 'Hardware', 'Clothing', 'Other'];
 
   void addProduct() {
-    if (nameCtrl.text.isEmpty || brandCtrl.text.isEmpty || priceCtrl.text.isEmpty || qtyCtrl.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Name, Brand, Price & Quantity required'), backgroundColor: Colors.red));
+    if (nameCtrl.text.isEmpty || sellingPriceCtrl.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Name and Selling Price required'), backgroundColor: Colors.red));
       return;
     }
     int cnt = counterBox.get('productCount', defaultValue: 0) + 1;
@@ -567,32 +555,29 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
     final data = {
       'productId': id,
-      'brandName': brandCtrl.text.trim(),
       'productName': nameCtrl.text.trim(),
+      'brandName': brandCtrl.text.trim().isEmpty ? null : brandCtrl.text.trim(),
+      'sellingPrice': double.parse(sellingPriceCtrl.text),
+      'wholesalePrice': wholesalePriceCtrl.text.isEmpty ? null : double.parse(wholesalePriceCtrl.text),
+      'defaultUnit': unitCtrl.text,
+      'form': formCtrl.text,
+      'category': categoryCtrl.text,
+      'barcode': barcodeCtrl.text.trim().isEmpty ? null : barcodeCtrl.text.trim(),
+      'reorderLevel': int.tryParse(reorderCtrl.text) ?? 5,
       'genericName': genericCtrl.text.trim().isEmpty ? null : genericCtrl.text.trim(),
       'composition': compCtrl.text.trim().isEmpty ? null : compCtrl.text.trim(),
-      'category': categoryCtrl.text.trim(),
-      'sellingPrice': double.parse(priceCtrl.text),
-      'costPrice': double.parse(costCtrl.text.isEmpty ? '0' : costCtrl.text),
-      'quantity': int.parse(qtyCtrl.text),
-      'uom': uomCtrl.text.trim(),
-      'size': sizeCtrl.text.trim().isEmpty ? null : sizeCtrl.text.trim(),
-      'packSize': packCtrl.text.trim().isEmpty ? null : packCtrl.text.trim(),
-      'form': formCtrl.text.trim(),
       'manufacturer': manufacturerCtrl.text.trim().isEmpty ? null : manufacturerCtrl.text.trim(),
-      'countryOfOrigin': countryCtrl.text.trim(),
-      'batchNumber': batchCtrl.text.trim().isEmpty ? null : batchCtrl.text.trim(),
-      'barcode': barcodeCtrl.text.trim().isEmpty ? null : barcodeCtrl.text.trim(),
-      'expiryDate': expiryDate?.toIso8601String() ?? 'No Expiry',
+      'countryOfOrigin': countryCtrl.text,
+      'notes': notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim(),
+      'quantity': 0,
       'createdAt': FieldValue.serverTimestamp(),
     };
 
     prodBox.add(data);
-    firestore.collection('products').doc(id).set(data);
-    nameCtrl.clear(); brandCtrl.clear(); genericCtrl.clear(); compCtrl.clear();
-    priceCtrl.clear(); costCtrl.clear(); qtyCtrl.clear(); sizeCtrl.clear();
-    packCtrl.clear(); batchCtrl.clear(); barcodeCtrl.clear();
-    expiryDate = null;
+    FirebaseFirestore.instance.collection('products').doc(id).set(data);
+    nameCtrl.clear(); brandCtrl.clear(); sellingPriceCtrl.clear();
+    wholesalePriceCtrl.clear(); barcodeCtrl.clear();
+    genericCtrl.clear(); compCtrl.clear(); manufacturerCtrl.clear(); notesCtrl.clear();
     setState(() {});
   }
 
@@ -601,78 +586,92 @@ class _InventoryScreenState extends State<InventoryScreen> {
     setState(() {});
   }
 
-  bool isExpired(String date) => date != 'No Expiry' && DateTime.parse(date).isBefore(DateTime.now());
-  bool expiringSoon(String date) => date != 'No Expiry' && DateTime.parse(date).isBefore(DateTime.now().add(const Duration(days: 30))) && !DateTime.parse(date).isBefore(DateTime.now());
-
   @override
   Widget build(BuildContext c) {
     return Column(children: [
-      Container(width: double.infinity, margin: const EdgeInsets.all(16), padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: Colors.teal.shade50, borderRadius: BorderRadius.circular(16)), child: Text('Products: ${prodBox.length}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+      Container(width: double.infinity, margin: const EdgeInsets.all(16), padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(color: Colors.teal.shade50, borderRadius: BorderRadius.circular(16)),
+        child: Text('Products: ${prodBox.length}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
       Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-        TextField(controller: brandCtrl, decoration: const InputDecoration(labelText: 'Brand Name *', border: OutlineInputBorder(), prefixIcon: Icon(Icons.branding_watermark))), const SizedBox(height: 10),
-        TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Product Name *', border: OutlineInputBorder(), prefixIcon: Icon(Icons.shopping_bag))), const SizedBox(height: 10),
-        TextField(controller: genericCtrl, decoration: const InputDecoration(labelText: 'Generic Name / Description', border: OutlineInputBorder(), prefixIcon: Icon(Icons.description))), const SizedBox(height: 10),
-        TextField(controller: compCtrl, decoration: const InputDecoration(labelText: 'Composition / Contents', border: OutlineInputBorder(), prefixIcon: Icon(Icons.science)), maxLines: 2), const SizedBox(height: 10),
-        DropdownButtonFormField<String>(value: categoryCtrl.text.isEmpty ? 'General' : categoryCtrl.text, decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder(), prefixIcon: Icon(Icons.category)), items: categoryOptions.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => categoryCtrl.text = v!), const SizedBox(height: 10),
+        // REQUIRED FIELDS
+        TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Product Name *', border: OutlineInputBorder(), prefixIcon: Icon(Icons.shopping_bag))), const SizedBox(height: 8),
+        TextField(controller: brandCtrl, decoration: const InputDecoration(labelText: 'Brand', border: OutlineInputBorder(), prefixIcon: Icon(Icons.branding_watermark))), const SizedBox(height: 8),
         Row(children: [
-          Expanded(flex: 2, child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Selling Price *', border: OutlineInputBorder(), prefixIcon: Icon(Icons.price_change)))),
-          const SizedBox(width: 10),
-          Expanded(flex: 2, child: TextField(controller: costCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost Price', border: OutlineInputBorder(), prefixIcon: Icon(Icons.money)))),
-        ]), const SizedBox(height: 10),
+          Expanded(child: TextField(controller: sellingPriceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Selling Price *', border: OutlineInputBorder(), prefixIcon: Icon(Icons.price_change)))),
+          const SizedBox(width: 8),
+          Expanded(child: TextField(controller: wholesalePriceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Wholesale Price', border: OutlineInputBorder(), prefixIcon: Icon(Icons.sell)))),
+        ]),
+        const SizedBox(height: 8),
         Row(children: [
-          Expanded(child: TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity *', border: OutlineInputBorder(), prefixIcon: Icon(Icons.numbers)))),
-          const SizedBox(width: 10),
-          Expanded(child: DropdownButtonFormField<String>(value: uomCtrl.text, decoration: const InputDecoration(labelText: 'Unit', border: OutlineInputBorder()), items: uomOptions.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => uomCtrl.text = v!)),
-        ]), const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: TextField(controller: sizeCtrl, decoration: const InputDecoration(labelText: 'Size/Weight', border: OutlineInputBorder(), hintText: 'e.g. 500ml', prefixIcon: Icon(Icons.straighten)))),
-          const SizedBox(width: 10),
-          Expanded(child: TextField(controller: packCtrl, decoration: const InputDecoration(labelText: 'Pack Size', border: OutlineInputBorder(), hintText: 'e.g. 24x500ml', prefixIcon: Icon(Icons.inventory_2)))),
-        ]), const SizedBox(height: 10),
-        DropdownButtonFormField<String>(value: formCtrl.text, decoration: const InputDecoration(labelText: 'Form/Presentation', border: OutlineInputBorder(), prefixIcon: Icon(Icons.category_outlined)), items: formOptions.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => formCtrl.text = v!), const SizedBox(height: 10),
-        TextField(controller: manufacturerCtrl, decoration: const InputDecoration(labelText: 'Manufacturer', border: OutlineInputBorder(), prefixIcon: Icon(Icons.factory))), const SizedBox(height: 10),
-        DropdownButtonFormField<String>(value: countryCtrl.text, decoration: const InputDecoration(labelText: 'Country of Origin', border: OutlineInputBorder(), prefixIcon: Icon(Icons.public)), items: countryOptions.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => countryCtrl.text = v!), const SizedBox(height: 10),
-        TextField(controller: batchCtrl, decoration: const InputDecoration(labelText: 'Batch Number', border: OutlineInputBorder(), prefixIcon: Icon(Icons.qr_code))), const SizedBox(height: 10),
-        TextField(controller: barcodeCtrl, decoration: const InputDecoration(labelText: 'Barcode/SKU', border: OutlineInputBorder(), prefixIcon: Icon(Icons.barcode_reader))), const SizedBox(height: 10),
-        InkWell(onTap: pickDate, child: InputDecorator(decoration: const InputDecoration(labelText: 'Expiry Date', border: OutlineInputBorder(), prefixIcon: Icon(Icons.calendar_today)), child: Text(expiryDate != null ? '${expiryDate!.day}/${expiryDate!.month}/${expiryDate!.year}' : 'Tap to select (optional)', style: TextStyle(color: expiryDate != null ? Colors.black : Colors.grey)))),
-        const SizedBox(height: 15),
+          Expanded(child: DropdownButtonFormField<String>(value: unitCtrl.text, decoration: const InputDecoration(labelText: 'Unit', border: OutlineInputBorder()), items: units.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => unitCtrl.text = v!)),
+          const SizedBox(width: 8),
+          Expanded(child: DropdownButtonFormField<String>(value: formCtrl.text, decoration: const InputDecoration(labelText: 'Form', border: OutlineInputBorder()), items: forms.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => formCtrl.text = v!)),
+        ]),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(value: categoryCtrl.text, decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder()), items: categories.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => categoryCtrl.text = v!),
+        const SizedBox(height: 8),
+        TextField(controller: barcodeCtrl, decoration: const InputDecoration(labelText: 'Barcode (optional)', border: OutlineInputBorder(), prefixIcon: Icon(Icons.barcode_reader))),
+        const SizedBox(height: 8),
+        TextField(controller: reorderCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Reorder Level', border: OutlineInputBorder(), prefixIcon: Icon(Icons.warning_amber))),
+
+        // ADVANCED TOGGLE
+        const SizedBox(height: 16),
+        InkWell(
+          onTap: () => setState(() => showAdvanced = !showAdvanced),
+          child: Row(children: [
+            Icon(showAdvanced ? Icons.expand_less : Icons.expand_more, color: Colors.teal),
+            const Text('Advanced Details', style: TextStyle(color: Colors.teal, fontWeight: FontWeight.bold)),
+          ]),
+        ),
+
+        // ADVANCED FIELDS
+        if (showAdvanced) ...[
+          const SizedBox(height: 8),
+          TextField(controller: genericCtrl, decoration: const InputDecoration(labelText: 'Generic Name', border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          TextField(controller: compCtrl, decoration: const InputDecoration(labelText: 'Composition', border: OutlineInputBorder()), maxLines: 2),
+          const SizedBox(height: 8),
+          TextField(controller: manufacturerCtrl, decoration: const InputDecoration(labelText: 'Manufacturer', border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(value: countryCtrl.text, decoration: const InputDecoration(labelText: 'Country', border: OutlineInputBorder()), items: ['Uganda', 'Kenya', 'Tanzania', 'Rwanda', 'India', 'China', 'UK', 'USA', 'Other'].map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => countryCtrl.text = v!),
+          const SizedBox(height: 8),
+          TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder()), maxLines: 2),
+        ],
+
+        const SizedBox(height: 16),
         SizedBox(width: double.infinity, height: 50, child: ElevatedButton.icon(onPressed: addProduct, icon: const Icon(Icons.add), label: const Text('Add Product'), style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white))),
         const SizedBox(height: 16),
+
+        // PRODUCT LIST
         if (prodBox.isNotEmpty) const Text('PRODUCT LIST', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
         ...List.generate(prodBox.length, (i) {
           final p = prodBox.getAt(i);
-          final expired = isExpired(p['expiryDate']);
-          final soon = expiringSoon(p['expiryDate']);
-          return Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            color: expired ? Colors.red.shade50 : soon ? Colors.orange.shade50 : null,
-            child: ExpansionTile(
-              leading: CircleAvatar(backgroundColor: expired ? Colors.red.shade100 : soon ? Colors.orange.shade100 : Colors.teal.shade100, child: Icon(expired ? Icons.warning : Icons.inventory, color: expired ? Colors.red : soon ? Colors.orange : Colors.teal)),
-              title: Row(children: [
-                Expanded(child: Text('${p['brandName']} - ${p['productName']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
-                if (expired) const Text(' EXPIRED', style: TextStyle(color: Colors.red, fontSize: 10)) else if (soon) const Text(' SOON', style: TextStyle(color: Colors.orange, fontSize: 10)),
-              ]),
-              subtitle: Text('Qty: ${p['quantity']} ${p['uom']} | Price: UGX ${p['sellingPrice']}'),
-              trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => deleteProduct(i)),
-              children: [
-                Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (p['genericName'] != null) Text('📝 ${p['genericName']}'),
-                  if (p['composition'] != null) Text('🧪 ${p['composition']}'),
-                  Text('📦 Form: ${p['form']} | Pack: ${p['packSize'] ?? 'N/A'}'),
-                  if (p['manufacturer'] != null) Text('🏭 ${p['manufacturer']}'),
-                  Text('🌍 ${p['countryOfOrigin']}'),
-                  if (p['batchNumber'] != null) Text('🔢 Batch: ${p['batchNumber']}'),
-                  if (p['barcode'] != null) Text('🔍 Barcode: ${p['barcode']}'),
-                  Text('📅 Expiry: ${p['expiryDate'] == 'No Expiry' ? 'N/A' : p['expiryDate'].toString().substring(0, 10)}'),
-                ])),
-              ],
-            ),
-          );
+          return Card(margin: const EdgeInsets.only(bottom: 6), child: ExpansionTile(
+            leading: CircleAvatar(backgroundColor: Colors.teal.shade100, child: Text('${p['productId'] ?? '?'}'.replaceAll('PROD-', ''), style: const TextStyle(fontSize: 10, color: Colors.teal, fontWeight: FontWeight.bold))),
+            title: Text('${p['brandName'] != null ? '${p['brandName']} - ' : ''}${p['productName']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            subtitle: Text('UGX ${p['sellingPrice']} | ${p['form']} | Stock: ${p['quantity'] ?? 0}'),
+            trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red, size: 20), onPressed: () => deleteProduct(i)),
+            children: [
+              Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (p['genericName'] != null) Text('📝 ${p['genericName']}'),
+                if (p['composition'] != null) Text('🧪 ${p['composition']}'),
+                if (p['wholesalePrice'] != null) Text('💰 Wholesale: UGX ${p['wholesalePrice']}'),
+                if (p['manufacturer'] != null) Text('🏭 ${p['manufacturer']}'),
+                if (p['countryOfOrigin'] != null) Text('🌍 ${p['countryOfOrigin']}'),
+                if (p['barcode'] != null) Text('🔍 ${p['barcode']}'),
+                Text('📦 ${p['defaultUnit']} | Reorder: ${p['reorderLevel'] ?? 5}'),
+              ])),
+            ],
+          ));
         }),
       ])),
     ]);
   }
-}class DebtorsScreen extends StatefulWidget {
+}
+
+
+class DebtorsScreen extends StatefulWidget {
   const DebtorsScreen({super.key});
   @override State<DebtorsScreen> createState() => _DebtorsScreenState();
 }
