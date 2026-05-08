@@ -428,7 +428,7 @@ class _POSScreenState extends State<POSScreen> {
     for (var cartItem in cart) {
       for (int i = 0; i < prodBox.length; i++) {
         var p = prodBox.getAt(i);
-        if (p['name'] == cartItem['name']) {
+        if ((p['productName'] ?? p['name']) == (cartItem['productName'] ?? cartItem['name'] ?? '')) {
           p['quantity'] -= cartItem['cartQty'];
           prodBox.putAt(i, p);
           break;
@@ -444,7 +444,7 @@ class _POSScreenState extends State<POSScreen> {
   @override
   Widget build(BuildContext c) {
     var filtered = prodBox.values.where((p) {
-      return p['name'].toLowerCase().contains(searchQuery.toLowerCase()) && p['quantity'] > 0;
+      return (p['productName'] ?? p['name'] ?? '').contains(searchQuery.toLowerCase()) && p['quantity'] > 0;
     }).toList();
 
     return Row(children: [
@@ -472,7 +472,7 @@ class _POSScreenState extends State<POSScreen> {
                   onTap: () => addToCart(p),
                   child: Card(elevation: 3, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), child: Padding(padding: const EdgeInsets.all(8), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                     Icon(Icons.shopping_bag, color: Colors.teal.shade300, size: 28), const SizedBox(height: 4),
-                    Text(p['name'], textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    Text((p['productName'] ?? p['name'] ?? ''), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                     Text('UGX ${NumberFormat("#,###").format(p["sellingPrice"])}', style: TextStyle(fontSize: 12, color: Colors.teal.shade700)),
                     Text('Stock: ${p['quantity']}', style: const TextStyle(fontSize: 10, color: Colors.grey)),
                   ]))),
