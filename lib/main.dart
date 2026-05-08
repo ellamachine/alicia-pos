@@ -183,7 +183,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         'phone': phoneCtrl.text.trim().isEmpty ? 'N/A' : phoneCtrl.text.trim(),
         'location': locCtrl.text.trim().isEmpty ? 'N/A' : locCtrl.text.trim(),
         'email': emailCtrl.text.trim(),
-        'createdAt': FieldValue.serverTimestamp(),
+        'createdAt': DateTime.now().toIso8601String(),
         'role': 'admin',
       });
     } on FirebaseAuthException catch (e) {
@@ -420,12 +420,11 @@ class _POSScreenState extends State<POSScreen> {
       'date': DateTime.now().toIso8601String(),
       'createdAt': FieldValue.serverTimestamp(),
     });
-    FirebaseFirestore.instance.collection('sales').add({
+    try { FirebaseFirestore.instance.collection('sales').add({
       'items': List.from(cart),
       'total': cartTotal,
       'date': DateTime.now().toIso8601String(),
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    }); } catch (_) {}
     for (var cartItem in cart) {
       for (int i = 0; i < prodBox.length; i++) {
         var p = prodBox.getAt(i);
@@ -581,7 +580,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
            prodBox.add(data);
            print('SAVED: ${prodBox.length} products in box');
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('✅ $id saved!'), backgroundColor: Colors.green, duration: const Duration(seconds: 1)));
-    FirebaseFirestore.instance.collection('products').doc(id).set(data);
+      try { FirebaseFirestore.instance.collection('products').doc(id).set(data); } catch (_) {}
     nameCtrl.clear(); brandCtrl.clear(); sellingPriceCtrl.clear();
     wholesalePriceCtrl.clear(); barcodeCtrl.clear();
     genericCtrl.clear(); compCtrl.clear(); manufacturerCtrl.clear(); notesCtrl.clear();
@@ -709,7 +708,7 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
       'payments': [],
     };
     debtorBox.add(data);
-    firestore.collection('debtors').add(data);
+    try { firestore.collection('debtors').add(data); } catch (_) {}
     nameCtrl.clear(); phoneCtrl.clear(); amountCtrl.clear(); reasonCtrl.clear();
     setState(() {});
   }
@@ -800,17 +799,19 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   String category = 'Rent';
   final List<String> categories = ['Rent', 'Supplies', 'Transport', 'Salary', 'Utilities', 'Airtime', 'Internet', 'Fuel', 'Maintenance', 'Packaging', 'Tax', 'Other'];
 
-  void addExpense() {
+void addExpense() {
     if (titleCtrl.text.isEmpty || amountCtrl.text.isEmpty) return;
     final data = {
       'title': titleCtrl.text.trim(),
       'amount': double.parse(amountCtrl.text),
       'category': category,
       'date': DateTime.now().toIso8601String(),
-      'createdAt': FieldValue.serverTimestamp(),
+      'createdAt': DateTime.now().toIso8601String(),
     };
     expenseBox.add(data);
-    firestore.collection('expenses').add(data);
+    try {
+      firestore.collection('expenses').add(data);
+    } catch (_) {}
     titleCtrl.clear(); amountCtrl.clear();
     setState(() {});
   }
