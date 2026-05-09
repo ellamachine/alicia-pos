@@ -253,8 +253,8 @@ class HomeScreenState extends State<HomeScreen> {
       const InventoryScreen(),
       const SuppliersScreen(),
       const AddStockScreen(),
-      const DebtorsScreen(),
-      const ExpensesScreen(),
+      CustomersScreen(),
+      ExpensesScreen(),
     ];
 
     return Scaffold(
@@ -279,7 +279,7 @@ class HomeScreenState extends State<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.inventory), label: 'Products'),
           NavigationDestination(icon: Icon(Icons.local_shipping), label: 'Suppliers'),
           NavigationDestination(icon: Icon(Icons.add_shopping_cart), label: 'Stock'),
-          NavigationDestination(icon: Icon(Icons.people), label: 'Debtors'),
+          NavigationDestination(icon: Icon(Icons.people), label: 'Customers'),
           NavigationDestination(icon: Icon(Icons.money_off), label: 'Expenses'),
         ],
       ),
@@ -374,146 +374,133 @@ class POSScreen extends StatefulWidget {
   const POSScreen({super.key});
   @override State<POSScreen> createState() => _POSScreenState();
 }
-
 class _POSScreenState extends State<POSScreen> {
-  final prodBox = Hive.box('pb');
-  final salesBox = Hive.box('sb');
-  final searchCtrl = TextEditingController();
-  final qtyCtrl = TextEditingController(text: '1');
+  final pb = Hive.box('pb'), sb = Hive.box('sb'), custBox = Hive.box('db');
+  final sc = TextEditingController(), qc = TextEditingController(text: '1');
+  final custCtrl = TextEditingController();
   List<Map<String, dynamic>> cart = [];
-  String searchQuery = '';
+  List<Map> searchResults = [];
+  String? selectedCustName;
+  bool showResults = false;
 
-  void addToCart(Map product) {
-    int qty = int.tryParse(qtyCtrl.text) ?? 1;
-    if (qty <= 0 || qty > product['quantity']) return;
+  void search(String q) {
+    if (q.isEmpty) { setState(() { searchResults = []; showResults = false; }); return; }
+    final r = pb.values.where((p) {
+      final n = (p['productName'] ?? p['name'] ?? '').toString().toLowerCase();
+      final b = (p['brandName'] ?? '').toString().toLowerCase();
+      final id = (p['productId'] ?? '').toString().toLowerCase();
+      final bc = (p['barcode'] ?? '').toString().toLowerCase();
+      final ql = q.toLowerCase();
+      return n.contains(ql) || b.contains(ql) || id.contains(ql) || bc.contains(ql);
+    }).map((p) => Map<String, dynamic>.from(p)).take(20).toList();
+    setState(() { searchResults = r.cast<Map>(); showResults = true; });
+  }
 
-    int existing = cart.indexWhere((item) => item['name'] == product['name']);
+  void addToCart(Map p) {
+    int q = int.tryParse(qc.text) ?? 1;
+    if (q <= 0 || q > (p['quantity'] ?? 0)) return;
+    final name = p['productName'] ?? p['name'] ?? '';
+    int ei = cart.indexWhere((x) => x['nm'] == name);
     setState(() {
-      if (existing >= 0) {
-        cart[existing]['cartQty'] += qty;
-        cart[existing]['total'] = cart[existing]['cartQty'] * product['sellingPrice'];
-      } else {
-        cart.add({
-          'name': product['name'],
-          'price': product['sellingPrice'],
-          'cartQty': qty,
-          'total': qty * product['sellingPrice'],
-        });
-      }
+      if (ei >= 0) { cart[ei]['cq'] += q; cart[ei]['tot'] = cart[ei]['cq'] * (p['sellingPrice'] ?? 0); }
+      else { cart.add({'nm': name, 'pr': p['sellingPrice'] ?? 0, 'cq': q, 'tot': q * (p['sellingPrice'] ?? 0)}); }
+      showResults = false; sc.clear(); searchResults = [];
     });
-    qtyCtrl.text = '1';
+    qc.text = '1';
   }
 
-  void removeFromCart(int index) => setState(() => cart.removeAt(index));
-
-  double get cartTotal {
-    double total = 0;
-    for (var item in cart) { total += item['total']; }
-    return total;
-  }
+  void rem(int i) => setState(() => cart.removeAt(i));
+  double get tot { double t = 0; for (var x in cart) t += x['tot'] ?? 0; return t; }
 
   void checkout() {
     if (cart.isEmpty) return;
-    salesBox.add({
+    final sale = {
       'items': List.from(cart),
-      'total': cartTotal,
+      'total': tot,
+      'customer': selectedCustName,
       'date': DateTime.now().toIso8601String(),
-      'createdAt': DateTime.now().toIso8601String(),
-    });
-    try { FirebaseFirestore.instance.collection('sales').add({
-      'items': List.from(cart),
-      'total': cartTotal,
-      'date': DateTime.now().toIso8601String(),
-    }); } catch (_) {}
-    for (var cartItem in cart) {
-      for (int i = 0; i < prodBox.length; i++) {
-        var p = prodBox.getAt(i);
-        if ((p['productName'] ?? p['name']) == (cartItem['productName'] ?? cartItem['name'] ?? '')) {
-          p['quantity'] -= cartItem['cartQty'];
-          prodBox.putAt(i, p);
-          break;
+    };
+    sb.add(sale);
+    try { FirebaseFirestore.instance.collection('sales').add(sale); } catch (_) {}
+    for (var c in cart) {
+      for (int i = 0; i < pb.length; i++) {
+        var p = pb.getAt(i);
+        if ((p['productName'] ?? p['name']) == c['nm']) {
+          p['quantity'] = (p['quantity'] ?? 0) - c['cq'];
+          pb.putAt(i, p); break;
         }
       }
     }
-    setState(() => cart.clear());
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('✅ Sale completed!'), backgroundColor: Colors.green),
-    );
+    setState(() { cart.clear(); selectedCustName = null; custCtrl.clear(); });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('✅ Sale completed!'), backgroundColor: Colors.green));
   }
 
   @override
   Widget build(BuildContext c) {
-    var filtered = prodBox.values.where((p) {
-      return (p['productName'] ?? p['name'] ?? '').contains(searchQuery.toLowerCase()) && p['quantity'] > 0;
-    }).toList();
+    return Column(children: [
+      // Search bar
+      Padding(padding: const EdgeInsets.all(8), child: TextField(
+        controller: sc,
+        decoration: InputDecoration(hintText: '🔍 Tap to search product...', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), prefixIcon: const Icon(Icons.search), suffixText: showResults ? '${searchResults.length} results' : ''),
+        onChanged: search,
+        onTap: () { if (sc.text.isNotEmpty) setState(() => showResults = true); },
+      )),
 
-    return Row(children: [
-      Expanded(flex: 3, child: Column(children: [
-        Padding(padding: const EdgeInsets.all(8), child: TextField(
-          controller: searchCtrl,
-          decoration: InputDecoration(hintText: '🔍 Search...', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), prefixIcon: const Icon(Icons.search)),
-          onChanged: (v) => setState(() => searchQuery = v),
-        )),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Row(children: [
-          const Text('Qty:'),
-          SizedBox(width: 80, child: TextField(controller: qtyCtrl, keyboardType: TextInputType.number, textAlign: TextAlign.center, decoration: InputDecoration(border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
-          IconButton(icon: const Icon(Icons.add_circle, color: Colors.teal), onPressed: () { int x = int.tryParse(qtyCtrl.text) ?? 1; qtyCtrl.text = (x + 1).toString(); }),
-          IconButton(icon: const Icon(Icons.remove_circle, color: Colors.red), onPressed: () { int x = int.tryParse(qtyCtrl.text) ?? 1; if (x > 1) qtyCtrl.text = (x - 1).toString(); }),
-        ])),
-        Expanded(child: filtered.isEmpty
-          ? const Center(child: Text('No products'))
-          : GridView.builder(
-              padding: const EdgeInsets.all(8),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 0.9),
-              itemCount: filtered.length,
-              itemBuilder: (_, i) {
-                var p = filtered[i];
-                return GestureDetector(
-                  onTap: () => addToCart(p),
-                  child: Card(elevation: 3, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), child: Padding(padding: const EdgeInsets.all(8), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(Icons.shopping_bag, color: Colors.teal.shade300, size: 28), const SizedBox(height: 4),
-                    Text((p['productName'] ?? p['name'] ?? ''), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    Text('UGX ${NumberFormat("#,###").format(p["sellingPrice"])}', style: TextStyle(fontSize: 12, color: Colors.teal.shade700)),
-                    Text('Stock: ${p['quantity']}', style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                  ]))),
-                );
-              },
-            ),
-        ),
+      // Customer selector
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Row(children: [
+        const Icon(Icons.person, size: 18, color: Colors.teal),
+        const SizedBox(width: 4),
+        Expanded(child: TextField(controller: custCtrl, decoration: InputDecoration(
+          hintText: 'Customer (optional)',
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          suffixIcon: custCtrl.text.isNotEmpty ? IconButton(icon: const Icon(Icons.clear, size: 16), onPressed: () { custCtrl.clear(); setState(() => selectedCustName = null); }) : null,
+        ), onChanged: (v) => setState(() => selectedCustName = v.isEmpty ? null : v))),
       ])),
-      Expanded(flex: 2, child: Container(color: Colors.grey.shade100, child: Column(children: [
-        Container(width: double.infinity, padding: const EdgeInsets.all(12), color: Colors.teal.shade700, child: const Text('🛒 CART', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white))),
-        Expanded(child: cart.isEmpty
-          ? const Center(child: Text('Cart empty'))
-          : ListView.builder(itemCount: cart.length, itemBuilder: (_, i) {
-              var x = cart[i];
-              return Card(margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: ListTile(
-                dense: true, title: Text(x['name'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                subtitle: Text('${x['cartQty']} x UGX ${NumberFormat("#,###").format(x["price"])}'),
-                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('UGX ${NumberFormat("#,###").format(x["total"])}', style: TextStyle(fontSize: 12, color: Colors.teal.shade700)),
-                  IconButton(icon: const Icon(Icons.delete, color: Colors.red, size: 20), onPressed: () => removeFromCart(i)),
-                ]),
-              ));
-            }),
-        ),
-        Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.grey.shade300, blurRadius: 5)]), child: Column(children: [
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            const Text('TOTAL:', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            Text('UGX ${NumberFormat("#,###").format(cartTotal)}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.teal)),
-          ]),
-          const SizedBox(height: 8),
-          SizedBox(width: double.infinity, height: 45, child: ElevatedButton.icon(
-            onPressed: cart.isEmpty ? null : checkout,
-            icon: const Icon(Icons.payment), label: const Text('CHECKOUT'),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-          )),
+
+      const SizedBox(height: 4),
+
+      // Qty selector
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Row(children: [
+        const Text('Qty:', style: TextStyle(fontWeight: FontWeight.bold)),
+        SizedBox(width: 60, child: TextField(controller: qc, keyboardType: TextInputType.number, textAlign: TextAlign.center, decoration: InputDecoration(border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), isDense: true, contentPadding: const EdgeInsets.symmetric(vertical: 6)))),
+        IconButton(icon: const Icon(Icons.add_circle, color: Colors.teal, size: 24), onPressed: () { int x = int.tryParse(qc.text) ?? 1; qc.text = (x + 1).toString(); }),
+        IconButton(icon: const Icon(Icons.remove_circle, color: Colors.red, size: 24), onPressed: () { int x = int.tryParse(qc.text) ?? 1; if (x > 1) qc.text = (x - 1).toString(); }),
+      ])),
+
+      // Search results or empty state
+      if (showResults && searchResults.isNotEmpty)
+        Expanded(child: GridView.builder(padding: const EdgeInsets.all(8), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 0.85, crossAxisSpacing: 6, mainAxisSpacing: 6), itemCount: searchResults.length, itemBuilder: (_, i) {
+          var p = searchResults[i];
+          return GestureDetector(onTap: () => addToCart(p), child: Card(elevation: 2, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)), child: Padding(padding: const EdgeInsets.all(6), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(p['productName'] ?? p['name'] ?? '', textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 2),
+            Text('UGX ${NumberFormat("#,###").format(p["sellingPrice"] ?? 0)}', style: TextStyle(fontSize: 11, color: Colors.teal.shade700, fontWeight: FontWeight.bold)),
+            Text('Stock: ${p['quantity'] ?? 0}', style: const TextStyle(fontSize: 9, color: Colors.grey)),
+          ]))));
+        }))
+      else if (!showResults)
+        Expanded(child: Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.touch_app, size: 48, color: Colors.grey.shade300), const SizedBox(height: 8), Text('Tap the search bar above\nto find products', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade400))]))),
+
+      // Cart
+      Container(color: Colors.grey.shade100, child: Column(children: [
+        if (cart.isNotEmpty) ...[
+          Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), color: Colors.teal.shade700, child: Row(children: [const Icon(Icons.shopping_cart, color: Colors.white, size: 16), const SizedBox(width: 6), Text('${cart.length} items', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))])),
+          SizedBox(height: cart.length > 3 ? 120 : cart.length * 40.0, child: ListView.builder(itemCount: cart.length, itemBuilder: (_, i) {
+            var x = cart[i];
+            return ListTile(dense: true, visualDensity: VisualDensity.compact, title: Text(x['nm'] ?? '', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)), subtitle: Text('${x['cq']} x UGX ${NumberFormat("#,###").format(x["pr"] ?? 0)}', style: const TextStyle(fontSize: 11)), trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text('UGX ${NumberFormat("#,###").format(x["tot"] ?? 0)}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.teal.shade700)), IconButton(icon: const Icon(Icons.delete, color: Colors.red, size: 18), onPressed: () => rem(i))]));
+          })),
+        ],
+        Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.grey.shade300, blurRadius: 4)]), child: Column(children: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('TOTAL:', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)), Text('UGX ${NumberFormat("#,###").format(tot)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.teal))]),
+          if (selectedCustName != null) Text('Customer: $selectedCustName', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          const SizedBox(height: 6),
+          SizedBox(width: double.infinity, height: 40, child: ElevatedButton.icon(onPressed: cart.isEmpty ? null : checkout, icon: const Icon(Icons.payment, size: 18), label: const Text('CHECKOUT'), style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white))),
         ])),
-      ]))),
+      ])),
     ]);
   }
 }
-
 
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key});
@@ -679,183 +666,103 @@ class _InventoryScreenState extends State<InventoryScreen> {
 }
 
 
-class DebtorsScreen extends StatefulWidget {
-  const DebtorsScreen({super.key});
-  @override State<DebtorsScreen> createState() => _DebtorsScreenState();
+class CustomersScreen extends StatefulWidget {
+CustomersScreen({super.key});
+  @override State<CustomersScreen> createState() => _CustomersScreenState();
 }
+class _CustomersScreenState extends State<CustomersScreen> {
+  final box = Hive.box('db');
+  final nm = TextEditingController(), ph = TextEditingController(), lo = TextEditingController();
+  final am = TextEditingController(), rs = TextEditingController(), py = TextEditingController();
+  bool showDebtForm = false;
 
-class _DebtorsScreenState extends State<DebtorsScreen> {
-  final debtorBox = Hive.box('db');
-  final firestore = FirebaseFirestore.instance;
-  final nameCtrl = TextEditingController();
-  final phoneCtrl = TextEditingController();
-  final amountCtrl = TextEditingController();
-  final reasonCtrl = TextEditingController();
-  final payCtrl = TextEditingController();
-
-  void addDebtor() {
-    if (nameCtrl.text.isEmpty || amountCtrl.text.isEmpty) return;
-    final data = {
-      'name': nameCtrl.text.trim(),
-      'phone': phoneCtrl.text.trim().isEmpty ? 'N/A' : phoneCtrl.text.trim(),
-      'totalDebt': double.parse(amountCtrl.text),
-      'paid': 0.0,
-      'balance': double.parse(amountCtrl.text),
-      'reason': reasonCtrl.text.trim().isEmpty ? 'Products' : reasonCtrl.text.trim(),
-      'date': DateTime.now().toIso8601String(),
-      'status': 'active',
+  void addCustomer() {
+    if (nm.text.isEmpty) return;
+    final c = {
+      'name': nm.text.trim(),
+      'phone': ph.text.trim().isEmpty ? null : ph.text.trim(),
+      'location': lo.text.trim().isEmpty ? null : lo.text.trim(),
+      'totalDebt': 0.0, 'paid': 0.0, 'balance': 0.0,
+      'status': 'active', 'payments': [],
       'createdAt': DateTime.now().toIso8601String(),
-      'payments': [],
     };
-    debtorBox.add(data);
-  try { firestore.collection('debtors').add(data); } catch (_) {}
-    nameCtrl.clear(); phoneCtrl.clear(); amountCtrl.clear(); reasonCtrl.clear();
+    box.add(c); nm.clear(); ph.clear(); lo.clear();
     setState(() {});
   }
 
-  void addPayment(int index) {
-    if (payCtrl.text.isEmpty) return;
-    double payment = double.parse(payCtrl.text);
-    var d = debtorBox.getAt(index);
-    double newPaid = d['paid'] + payment;
-    double newBalance = d['totalDebt'] - newPaid;
-    d['paid'] = newPaid;
-    d['balance'] = newBalance;
-    if (newBalance <= 0) { d['status'] = 'cleared'; d['balance'] = 0.0; }
-    List payments = List.from(d['payments']);
-    payments.add({'amount': payment, 'date': DateTime.now().toIso8601String()});
-    d['payments'] = payments;
-    debtorBox.putAt(index, d);
-    payCtrl.clear();
+  void addDebt(int i) {
+    if (am.text.isEmpty) return;
+    double debt = double.parse(am.text);
+    var c = box.getAt(i);
+    c['totalDebt'] = (c['totalDebt'] ?? 0.0) + debt;
+    c['balance'] = (c['balance'] ?? 0.0) + debt;
+    c['status'] = 'active';
+    if (rs.text.trim().isNotEmpty) c['reason'] = rs.text.trim();
+    box.putAt(i, c); am.clear(); rs.clear();
     setState(() {});
   }
 
-  void deleteDebtor(int index) { debtorBox.deleteAt(index); setState(() {}); }
+  void addPayment(int i) {
+    if (py.text.isEmpty) return;
+    double p = double.parse(py.text);
+    var c = box.getAt(i);
+    c['paid'] = (c['paid'] ?? 0.0) + p;
+    c['balance'] = (c['totalDebt'] ?? 0.0) - c['paid'];
+    if (c['balance'] <= 0) { c['status'] = 'cleared'; c['balance'] = 0.0; }
+    List pl = List.from(c['payments'] ?? []);
+    pl.add({'amount': p, 'date': DateTime.now().toIso8601String()});
+    c['payments'] = pl;
+    box.putAt(i, c); py.clear();
+    setState(() {});
+  }
+
+  void del(int i) { box.deleteAt(i); setState(() {}); }
 
   double get totalOwed {
     double t = 0;
-    for (int i = 0; i < debtorBox.length; i++) {
-      var d = debtorBox.getAt(i);
-      if (d['status'] == 'active') t += d['balance'];
-    }
-    return t;
-  }
-
-  int get activeCount {
-    int c = 0;
-    for (int i = 0; i < debtorBox.length; i++) {
-      if (debtorBox.getAt(i)['status'] == 'active') c++;
-    }
-    return c;
-  }
-
-  @override
-  Widget build(BuildContext c) {
-    return Column(children: [
-      Padding(padding: const EdgeInsets.all(16), child: Row(children: [
-        Expanded(child: Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12)), child: Column(children: [const Text('ACTIVE', style: TextStyle(fontSize: 12, color: Colors.grey)), Text('$activeCount', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.orange))]))),
-        const SizedBox(width: 10),
-        Expanded(child: Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(12)), child: Column(children: [const Text('OWED', style: TextStyle(fontSize: 12, color: Colors.grey)), Text('UGX ${NumberFormat("#,###").format(totalOwed)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.red))]))),
-      ])),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
-        TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Customer Name', border: OutlineInputBorder(), prefixIcon: Icon(Icons.person))), const SizedBox(height: 10),
-        TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone', border: OutlineInputBorder(), prefixIcon: Icon(Icons.phone))), const SizedBox(height: 10),
-        TextField(controller: amountCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (UGX)', border: OutlineInputBorder(), prefixIcon: Icon(Icons.money))), const SizedBox(height: 10),
-        TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Reason', border: OutlineInputBorder(), prefixIcon: Icon(Icons.description))), const SizedBox(height: 15),
-        SizedBox(width: double.infinity, height: 50, child: ElevatedButton.icon(onPressed: addDebtor, icon: const Icon(Icons.person_add), label: const Text('Add Debtor'), style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white))),
-      ])),
-      const SizedBox(height: 16),
-      Expanded(child: debtorBox.isEmpty
-        ? const Center(child: Text('No debtors'))
-        : ListView.builder(padding: const EdgeInsets.symmetric(horizontal: 16), itemCount: debtorBox.length, itemBuilder: (_, i) {
-            var d = debtorBox.getAt(i);
-            return Card(margin: const EdgeInsets.only(bottom: 8), color: d['status'] == 'cleared' ? Colors.green.shade50 : null, child: ExpansionTile(
-              leading: CircleAvatar(backgroundColor: d['status'] == 'cleared' ? Colors.green.shade100 : Colors.orange.shade100, child: Icon(d['status'] == 'cleared' ? Icons.check : Icons.person, color: d['status'] == 'cleared' ? Colors.green : Colors.orange)),
-              title: Text(d['name'], style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text(d['status'] == 'cleared' ? '✅ Cleared' : 'Balance: UGX ${NumberFormat("#,###").format(d["balance"])}', style: TextStyle(color: d['status'] == 'cleared' ? Colors.green : Colors.red)),
-              trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => deleteDebtor(i)),
-              children: [Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('📞 ${d['phone']}'), Text('📝 ${d['reason']}'), Text('📅 ${d['date'].toString().substring(0, 10)}'), const Divider(),
-                Row(children: [Text('Total: UGX ${NumberFormat("#,###").format(d["totalDebt"])}', style: const TextStyle(fontWeight: FontWeight.bold)), const SizedBox(width: 16), Text('Paid: UGX ${NumberFormat("#,###").format(d["paid"])}', style: const TextStyle(color: Colors.green))]),
-                if (d['status'] == 'active') ...[const SizedBox(height: 10), Row(children: [Expanded(child: TextField(controller: payCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Payment', border: OutlineInputBorder(), isDense: true))), const SizedBox(width: 8), ElevatedButton(onPressed: () => addPayment(i), style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white), child: const Text('Record'))])],
-                if (d['payments'].isNotEmpty) ...[const SizedBox(height: 8), const Text('Payment History:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)), ...List.generate(d['payments'].length, (j) { var p = d['payments'][j]; return Text('  💰 UGX ${NumberFormat("#,###").format(p["amount"])} on ${p["date"].toString().substring(0, 10)}', style: const TextStyle(fontSize: 12, color: Colors.grey)); })],
-              ]))],
-            ));
-          }),
-      ),
-    ]);
-  }
-}
-class ExpensesScreen extends StatefulWidget {
-  const ExpensesScreen({super.key});
-  @override State<ExpensesScreen> createState() => _ExpensesScreenState();
-}
-
-class _ExpensesScreenState extends State<ExpensesScreen> {
-  final expenseBox = Hive.box('eb');
-  final firestore = FirebaseFirestore.instance;
-  final titleCtrl = TextEditingController();
-  final amountCtrl = TextEditingController();
-  String category = 'Rent';
-  final List<String> categories = ['Rent', 'Supplies', 'Transport', 'Salary', 'Utilities', 'Airtime', 'Internet', 'Fuel', 'Maintenance', 'Packaging', 'Tax', 'Other'];
-
-void addExpense() {
-    if (titleCtrl.text.isEmpty || amountCtrl.text.isEmpty) return;
-    final data = {
-      'title': titleCtrl.text.trim(),
-      'amount': double.parse(amountCtrl.text),
-      'category': category,
-      'date': DateTime.now().toIso8601String(),
-      'createdAt': DateTime.now().toIso8601String(),
-    };
-    expenseBox.add(data);
-    try {
-      firestore.collection('expenses').add(data);
-    } catch (_) {}
-    titleCtrl.clear(); amountCtrl.clear();
-    setState(() {});
-  }
-
-  void deleteExpense(int index) { expenseBox.deleteAt(index); setState(() {}); }
-
-  double get totalExpenses {
-    double t = 0;
-    for (int i = 0; i < expenseBox.length; i++) { t += expenseBox.getAt(i)['amount']; }
+    for (int i = 0; i < box.length; i++) { var c = box.getAt(i); if (c['status'] == 'active') t += c['balance'] ?? 0; }
     return t;
   }
 
   @override
-  Widget build(BuildContext c) {
-    return Column(children: [
-      Container(width: double.infinity, margin: const EdgeInsets.all(16), padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(16)), child: Column(children: [
-        const Text('TOTAL EXPENSES', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        Text('UGX ${NumberFormat("#,###").format(totalExpenses)}', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.red)),
-      ])),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
-        TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Expense Name', border: OutlineInputBorder(), prefixIcon: Icon(Icons.description))), const SizedBox(height: 10),
-        TextField(controller: amountCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (UGX)', border: OutlineInputBorder(), prefixIcon: Icon(Icons.money))), const SizedBox(height: 10),
-        DropdownButtonFormField<String>(value: category, decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder(), prefixIcon: Icon(Icons.category)), items: categories.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => setState(() => category = v!)), const SizedBox(height: 15),
-        SizedBox(width: double.infinity, height: 50, child: ElevatedButton.icon(onPressed: addExpense, icon: const Icon(Icons.add), label: const Text('Add Expense'), style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white))),
-      ])),
-      const SizedBox(height: 16),
-      Expanded(child: expenseBox.isEmpty
-        ? const Center(child: Text('No expenses'))
-        : ListView.builder(padding: const EdgeInsets.symmetric(horizontal: 16), itemCount: expenseBox.length, itemBuilder: (_, i) {
-            var e = expenseBox.getAt(i);
-            return Card(margin: const EdgeInsets.only(bottom: 8), child: ListTile(
-              leading: CircleAvatar(backgroundColor: Colors.red.shade100, child: const Icon(Icons.money_off, color: Colors.red)),
-              title: Text(e['title'], style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('${e['category']} - ${e['date'].toString().substring(0, 10)}'),
-              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('UGX ${NumberFormat("#,###").format(e["amount"])}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
-                IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => deleteExpense(i)),
-              ]),
-            ));
-          }),
-      ),
-    ]);
-  }
+  Widget build(BuildContext c) => Column(children: [
+    Padding(padding: const EdgeInsets.all(12), child: Row(children: [
+      Expanded(child: Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(10)), child: Column(children: [const Text('CUSTOMERS', style: TextStyle(fontSize: 11, color: Colors.grey)), Text('${box.length}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))]))),
+      const SizedBox(width: 8),
+      Expanded(child: Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(10)), child: Column(children: [const Text('OWED', style: TextStyle(fontSize: 11, color: Colors.grey)), Text('UGX ${NumberFormat("#,###").format(totalOwed)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.red))]))),
+    ])),
+    Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Column(children: [
+      TextField(controller: nm, decoration: const InputDecoration(labelText: 'Customer Name', border: OutlineInputBorder(), isDense: true, prefixIcon: Icon(Icons.person, size: 20))), const SizedBox(height: 6),
+      Row(children: [
+        Expanded(child: TextField(controller: ph, decoration: const InputDecoration(labelText: 'Phone', border: OutlineInputBorder(), isDense: true))),
+        const SizedBox(width: 6),
+        Expanded(child: TextField(controller: lo, decoration: const InputDecoration(labelText: 'Location', border: OutlineInputBorder(), isDense: true))),
+      ]), const SizedBox(height: 8),
+      SizedBox(width: double.infinity, child: ElevatedButton.icon(onPressed: addCustomer, icon: const Icon(Icons.person_add, size: 18), label: const Text('Add Customer'), style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white))),
+    ])),
+    const SizedBox(height: 8),
+    Expanded(child: box.isEmpty ? const Center(child: Text('No customers')) : ListView.builder(padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: box.length, itemBuilder: (_, i) {
+      var c = box.getAt(i);
+      return Card(margin: const EdgeInsets.only(bottom: 6), child: ExpansionTile(
+        leading: CircleAvatar(backgroundColor: (c['balance'] ?? 0) > 0 ? Colors.red.shade100 : Colors.green.shade100, child: Icon((c['balance'] ?? 0) > 0 ? Icons.money_off : Icons.check, color: (c['balance'] ?? 0) > 0 ? Colors.red : Colors.green, size: 20)),
+        title: Text(c['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        subtitle: Text('📞 ${c['phone'] ?? 'N/A'} | 📍 ${c['location'] ?? 'N/A'}'),
+        trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red, size: 20), onPressed: () => del(i)),
+        children: [
+          Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if ((c['balance'] ?? 0) > 0) ...[
+              Row(children: [Text('Debt: UGX ${NumberFormat("#,###").format(c["totalDebt"] ?? 0)}', style: const TextStyle(fontWeight: FontWeight.bold)), const SizedBox(width: 16), Text('Paid: UGX ${NumberFormat("#,###").format(c["paid"] ?? 0)}', style: const TextStyle(color: Colors.green)), const SizedBox(width: 16), Text('Balance: UGX ${NumberFormat("#,###").format(c["balance"] ?? 0)}', style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold))]),
+              const SizedBox(height: 8),
+              Row(children: [Expanded(child: TextField(controller: am, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Add debt', border: OutlineInputBorder(), isDense: true))), const SizedBox(width: 6), TextField(controller: rs, decoration: const InputDecoration(labelText: 'Reason', border: OutlineInputBorder(), isDense: true), style: const TextStyle(fontSize: 11)), const SizedBox(width: 6), ElevatedButton(onPressed: () => addDebt(i), style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white), child: const Text('Add', style: TextStyle(fontSize: 11)))],),
+              const SizedBox(height: 8),
+            ],
+            Row(children: [Expanded(child: TextField(controller: py, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Payment', border: OutlineInputBorder(), isDense: true))), const SizedBox(width: 6), ElevatedButton(onPressed: () => addPayment(i), style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white), child: const Text('Record Payment', style: TextStyle(fontSize: 11)))]),
+            if ((c['payments'] ?? []).length > 0) ...[const SizedBox(height: 6), const Text('History:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)), ...List.generate((c['payments'] as List).length, (j) { var p = (c['payments'] as List)[j]; return Text('  💰 UGX ${NumberFormat("#,###").format(p["amount"])} on ${(p["date"] as String).substring(0, 10)}', style: const TextStyle(fontSize: 10, color: Colors.grey)); })],
+          ])),
+        ],
+      ));
+    })),
+  ]);
 }
 
 class SuppliersScreen extends StatefulWidget {
@@ -1150,4 +1057,38 @@ class _AddStockScreenState extends State<AddStockScreen> {
       ])),
     ]);
   }
+}
+
+class ExpensesScreen extends StatefulWidget {
+  const ExpensesScreen({super.key});
+  @override State<ExpensesScreen> createState() => _ExpensesScreenState();
+}
+class _ExpensesScreenState extends State<ExpensesScreen> {
+  final eb = Hive.box('eb');
+  final tc = TextEditingController(), ac = TextEditingController();
+  String ct = 'Rent';
+  final cats = ['Rent','Supplies','Transport','Salary','Utilities','Airtime','Internet','Fuel','Maintenance','Packaging','Tax','Other'];
+
+  void add() {
+    if (tc.text.isEmpty || ac.text.isEmpty) return;
+    eb.add({'title': tc.text.trim(), 'amount': double.parse(ac.text), 'category': ct, 'date': DateTime.now().toIso8601String()});
+    try { FirebaseFirestore.instance.collection('expenses').add({'title': tc.text.trim(), 'amount': double.parse(ac.text), 'category': ct, 'date': DateTime.now().toIso8601String()}); } catch (_) {}
+    tc.clear(); ac.clear(); setState(() {});
+  }
+
+  void del(int i) { eb.deleteAt(i); setState(() {}); }
+
+  double get tot { double t = 0; for (int i = 0; i < eb.length; i++) t += eb.getAt(i)['amount']; return t; }
+
+  @override
+  Widget build(BuildContext c) => Column(children: [
+    Container(width: double.infinity, margin: const EdgeInsets.all(16), padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(16)), child: Column(children: [const Text('TOTAL EXPENSES', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)), const SizedBox(height: 8), Text('UGX ${NumberFormat("#,###").format(tot)}', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.red))])),
+    Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
+      TextField(controller: tc, decoration: const InputDecoration(labelText: 'Expense Name', border: OutlineInputBorder(), prefixIcon: Icon(Icons.description))), const SizedBox(height: 10),
+      TextField(controller: ac, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (UGX)', border: OutlineInputBorder(), prefixIcon: Icon(Icons.money))), const SizedBox(height: 10),
+      DropdownButtonFormField<String>(value: ct, decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder()), items: cats.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => setState(() => ct = v!)), const SizedBox(height: 15),
+      SizedBox(width: double.infinity, height: 50, child: ElevatedButton.icon(onPressed: add, icon: const Icon(Icons.add), label: const Text('Add Expense'), style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white))),
+    ])),
+    Expanded(child: eb.isEmpty ? const Center(child: Text('No expenses')) : ListView.builder(padding: const EdgeInsets.symmetric(horizontal: 16), itemCount: eb.length, itemBuilder: (_, i) { var e = eb.getAt(i); return Card(margin: const EdgeInsets.only(bottom: 8), child: ListTile(leading: CircleAvatar(backgroundColor: Colors.red.shade100, child: const Icon(Icons.money_off, color: Colors.red)), title: Text(e['title'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('${e['category']} - ${e['date'].toString().substring(0, 10)}'), trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text('UGX ${NumberFormat("#,###").format(e["amount"])}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red)), IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => del(i))]))); })),
+  ]);
 }
