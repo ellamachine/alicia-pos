@@ -1104,12 +1104,16 @@ class OrdersScreen extends StatefulWidget {
   @override State<OrdersScreen> createState() => _OrdersScreenState();
 }
 class _OrdersScreenState extends State<OrdersScreen> {
-  final obox = Hive.box('orders'), custBox = Hive.box('db');
+  final obox = Hive.box('orders'), custBox = Hive.box('db'), pb = Hive.box('pb');
   final ctrl = TextEditingController(), phoneCtrl = TextEditingController(), locCtrl = TextEditingController();
   final itemCtrl = TextEditingController(), priceCtrl = TextEditingController(), qtyCtrl = TextEditingController(text: '1');
   final deliveryFeeCtrl = TextEditingController(), riderCtrl = TextEditingController(), riderPhoneCtrl = TextEditingController(), notesCtrl = TextEditingController();
   String status = 'Pending', payStatus = 'Unpaid', orderType = 'Delivery';
-  List<Map<String, dynamic>> items = [];
+    List<Map<String, dynamic>> items = [];
+  List<Map> searchResults = [];
+  bool showSearch = false;
+  List custResults = [];
+  bool showCust = false;
 
   void addItem() {
     if (itemCtrl.text.isEmpty || priceCtrl.text.isEmpty) return;
@@ -1190,19 +1194,77 @@ class _OrdersScreenState extends State<OrdersScreen> {
       _stat('Delivered', '${obox.values.where((o) => o['status'] == 'Delivered' || o['status'] == 'Picked Up').length}', Colors.green),
     ])),
     Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 12), children: [
-      TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Customer Name *', border: OutlineInputBorder(), isDense: true, prefixIcon: Icon(Icons.person, size: 20))), const SizedBox(height: 6),
+      TextField(
+        controller: ctrl,
+        decoration: const InputDecoration(labelText: 'Customer Name * (type or search)', border: OutlineInputBorder(), isDense: true, prefixIcon: Icon(Icons.person, size: 20)),
+        onChanged: (v) {
+          if (v.isEmpty) { setState(() { custResults = []; showCust = false; }); return; }
+          final r = custBox.values.where((c) => (c['name'] ?? '').toString().toLowerCase().contains(v.toLowerCase()) || (c['phone'] ?? '').toString().contains(v)).take(5).toList();
+          setState(() { custResults = r; showCust = r.isNotEmpty; });
+        },
+      ),
+      if (showCust) ...custResults.map((c) => ListTile(
+        dense: true,
+        leading: const Icon(Icons.person, size: 18, color: Colors.teal),
+        title: Text(c['name'] ?? '', style: const TextStyle(fontSize: 13)),
+        subtitle: Text(c['phone'] ?? ''),
+        onTap: () {
+          ctrl.text = c['name'] ?? '';
+          phoneCtrl.text = c['phone'] ?? '';
+          locCtrl.text = c['location'] ?? '';
+          setState(() { showCust = false; custResults = []; });
+        },
+      )),
+      const SizedBox(height: 6),
       Row(children: [Expanded(child: TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone', border: OutlineInputBorder(), isDense: true))), const SizedBox(width: 6), Expanded(child: TextField(controller: locCtrl, decoration: const InputDecoration(labelText: 'Location', border: OutlineInputBorder(), isDense: true)))]), const SizedBox(height: 6),
       DropdownButtonFormField<String>(value: orderType, decoration: const InputDecoration(labelText: 'Type', border: OutlineInputBorder(), isDense: true), items: ['Delivery', 'Pickup', 'Dine-in', 'Service'].map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => setState(() => orderType = v!)), const SizedBox(height: 10),
 
-      // Add items
+      // Add items - search from catalog
       const Text('ORDER ITEMS', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)), const SizedBox(height: 4),
-      TextField(controller: itemCtrl, decoration: const InputDecoration(labelText: 'Item name', border: OutlineInputBorder(), isDense: true)), const SizedBox(height: 4),
+      TextField(
+        controller: itemCtrl,
+        decoration: const InputDecoration(hintText: 'Search product or type custom item...', border: OutlineInputBorder(), isDense: true, prefixIcon: Icon(Icons.search, size: 20)),
+        onChanged: (v) {
+          if (v.isEmpty) { setState(() { searchResults = []; showSearch = false; }); return; }
+          final r = pb.values.where((p) {
+            final n = (p['productName'] ?? '').toString().toLowerCase();
+            final b = (p['brandName'] ?? '').toString().toLowerCase();
+            final id = (p['productId'] ?? '').toString().toLowerCase();
+            return n.contains(v.toLowerCase()) || b.contains(v.toLowerCase()) || id.contains(v.toLowerCase());
+          }).take(8).toList();
+          setState(() { searchResults = r.cast<Map>(); showSearch = true; });
+        },
+      ),
+      if (showSearch && searchResults.isNotEmpty) ...[
+        const SizedBox(height: 4),
+        ...searchResults.map((p) => ListTile(
+          dense: true,
+          leading: CircleAvatar(backgroundColor: Colors.teal.shade50, child: const Icon(Icons.inventory, color: Colors.teal, size: 18)),
+          title: Text('${p['brandName'] != null ? '${p['brandName']} - ' : ''}${p['productName']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+          trailing: ElevatedButton(onPressed: () {
+            setState(() {
+              items.add({'name': p['productName'], 'price': p['sellingPrice'] ?? 0, 'qty': 1, 'total': p['sellingPrice'] ?? 0});
+              itemCtrl.clear(); showSearch = false; searchResults = [];
+            });
+          }, child: const Text('Add', style: TextStyle(fontSize: 11))),
+        )),
+        const Divider(),
+      ],
       Row(children: [
-        Expanded(flex: 2, child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Price', border: OutlineInputBorder(), isDense: true))),
+        Expanded(flex: 2, child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Custom price', border: OutlineInputBorder(), isDense: true))),
         const SizedBox(width: 4),
         Expanded(child: TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty', border: OutlineInputBorder(), isDense: true))),
         const SizedBox(width: 4),
-        IconButton(icon: const Icon(Icons.add_circle, color: Colors.teal), onPressed: addItem),
+        IconButton(icon: const Icon(Icons.add_circle, color: Colors.teal), onPressed: () {
+          final name = itemCtrl.text.trim();
+          if (name.isEmpty) return;
+          int q = int.tryParse(qtyCtrl.text) ?? 1;
+          double pr = double.tryParse(priceCtrl.text) ?? 0;
+          setState(() {
+            items.add({'name': name, 'price': pr, 'qty': q, 'total': q * pr});
+            itemCtrl.clear(); priceCtrl.clear(); qtyCtrl.text = '1';
+          });
+        }),
       ]),
       if (items.isNotEmpty) ...[const SizedBox(height: 6), ...items.asMap().entries.map((e) => Card(child: ListTile(dense: true, title: Text(e.value['name'] ?? ''), subtitle: Text('${e.value['qty']} x UGX ${NumberFormat("#,###").format(e.value['price'])}'), trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text('UGX ${NumberFormat("#,###").format(e.value['total'])}', style: const TextStyle(fontWeight: FontWeight.bold)), IconButton(icon: const Icon(Icons.delete, size: 18, color: Colors.red), onPressed: () => remItem(e.key))]))))],
 
