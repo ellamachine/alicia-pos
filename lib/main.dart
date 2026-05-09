@@ -27,6 +27,7 @@ void main() async {
   await Hive.openBox('db');
   await Hive.openBox('suppliers');
   await Hive.openBox('invoices');
+  await Hive.openBox('orders');
   runApp(const AliciaPOS());
 }
 class AliciaPOS extends StatelessWidget {
@@ -250,6 +251,7 @@ class HomeScreenState extends State<HomeScreen> {
     final screens = [
       const DashboardScreen(),
       const POSScreen(),
+      const OrdersScreen(),
       const InventoryScreen(),
       const SuppliersScreen(),
       const AddStockScreen(),
@@ -276,6 +278,7 @@ class HomeScreenState extends State<HomeScreen> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.point_of_sale), label: 'Sell'),
+          NavigationDestination(icon: Icon(Icons.receipt_long), label: 'Orders'),
           NavigationDestination(icon: Icon(Icons.inventory), label: 'Products'),
           NavigationDestination(icon: Icon(Icons.local_shipping), label: 'Suppliers'),
           NavigationDestination(icon: Icon(Icons.add_shopping_cart), label: 'Stock'),
@@ -1091,4 +1094,162 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     ])),
     Expanded(child: eb.isEmpty ? const Center(child: Text('No expenses')) : ListView.builder(padding: const EdgeInsets.symmetric(horizontal: 16), itemCount: eb.length, itemBuilder: (_, i) { var e = eb.getAt(i); return Card(margin: const EdgeInsets.only(bottom: 8), child: ListTile(leading: CircleAvatar(backgroundColor: Colors.red.shade100, child: const Icon(Icons.money_off, color: Colors.red)), title: Text(e['title'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('${e['category']} - ${e['date'].toString().substring(0, 10)}'), trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text('UGX ${NumberFormat("#,###").format(e["amount"])}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red)), IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => del(i))]))); })),
   ]);
+}
+
+// ======================================================================
+// ORDERS SCREEN
+// ======================================================================
+class OrdersScreen extends StatefulWidget {
+  const OrdersScreen({super.key});
+  @override State<OrdersScreen> createState() => _OrdersScreenState();
+}
+class _OrdersScreenState extends State<OrdersScreen> {
+  final obox = Hive.box('orders'), custBox = Hive.box('db');
+  final ctrl = TextEditingController(), phoneCtrl = TextEditingController(), locCtrl = TextEditingController();
+  final itemCtrl = TextEditingController(), priceCtrl = TextEditingController(), qtyCtrl = TextEditingController(text: '1');
+  final deliveryFeeCtrl = TextEditingController(), riderCtrl = TextEditingController(), riderPhoneCtrl = TextEditingController(), notesCtrl = TextEditingController();
+  String status = 'Pending', payStatus = 'Unpaid', orderType = 'Delivery';
+  List<Map<String, dynamic>> items = [];
+
+  void addItem() {
+    if (itemCtrl.text.isEmpty || priceCtrl.text.isEmpty) return;
+    int q = int.tryParse(qtyCtrl.text) ?? 1;
+    setState(() {
+      items.add({'name': itemCtrl.text.trim(), 'price': double.parse(priceCtrl.text), 'qty': q, 'total': q * double.parse(priceCtrl.text)});
+      itemCtrl.clear(); priceCtrl.clear(); qtyCtrl.text = '1';
+    });
+  }
+
+  void remItem(int i) => setState(() => items.removeAt(i));
+
+  double get tot => items.fold(0.0, (s, i) => s + (i['total'] ?? 0)) + (double.tryParse(deliveryFeeCtrl.text) ?? 0);
+
+  void save() {
+    if (ctrl.text.isEmpty || items.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Customer name and at least one item required'), backgroundColor: Colors.red));
+      return;
+    }
+    int cnt = Hive.box('cb').get('orderCount', defaultValue: 0) + 1;
+    Hive.box('cb').put('orderCount', cnt);
+    String id = 'ORD-${cnt.toString().padLeft(3, '0')}';
+
+    final order = {
+      'id': id,
+      'customer': ctrl.text.trim(),
+      'phone': phoneCtrl.text.trim().isEmpty ? null : phoneCtrl.text.trim(),
+      'location': locCtrl.text.trim().isEmpty ? null : locCtrl.text.trim(),
+      'type': orderType,
+      'status': status,
+      'paymentStatus': payStatus,
+      'items': List.from(items),
+      'deliveryFee': double.tryParse(deliveryFeeCtrl.text) ?? 0,
+      'rider': riderCtrl.text.trim().isEmpty ? null : riderCtrl.text.trim(),
+      'riderPhone': riderPhoneCtrl.text.trim().isEmpty ? null : riderPhoneCtrl.text.trim(),
+      'notes': notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim(),
+      'total': tot,
+      'createdAt': DateTime.now().toIso8601String(),
+    };
+
+    obox.add(order);
+    try { FirebaseFirestore.instance.collection('orders').add(order); } catch (_) {}
+    ctrl.clear(); phoneCtrl.clear(); locCtrl.clear(); items.clear();
+    deliveryFeeCtrl.clear(); riderCtrl.clear(); riderPhoneCtrl.clear(); notesCtrl.clear();
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('✅ $id saved!'), backgroundColor: Colors.green));
+  }
+
+  void updateStatus(int i, String s) {
+    var o = obox.getAt(i);
+    o['status'] = s;
+    obox.putAt(i, o);
+    setState(() {});
+  }
+
+  void updatePayStatus(int i, String s) {
+    var o = obox.getAt(i);
+    o['paymentStatus'] = s;
+    obox.putAt(i, o);
+    setState(() {});
+  }
+
+  Color statusColor(String s) {
+    switch (s) {
+      case 'Delivered': case 'Picked Up': return Colors.green;
+      case 'Cancelled': return Colors.red;
+      case 'Out for Delivery': return Colors.orange;
+      case 'Preparing': return Colors.blue;
+      default: return Colors.grey;
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => Column(children: [
+    Container(width: double.infinity, margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.purple.shade50, borderRadius: BorderRadius.circular(12)), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+      _stat('Total', '${obox.length}', Colors.purple),
+      _stat('Pending', '${obox.values.where((o) => o['status'] == 'Pending').length}', Colors.orange),
+      _stat('Delivered', '${obox.values.where((o) => o['status'] == 'Delivered' || o['status'] == 'Picked Up').length}', Colors.green),
+    ])),
+    Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+      TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Customer Name *', border: OutlineInputBorder(), isDense: true, prefixIcon: Icon(Icons.person, size: 20))), const SizedBox(height: 6),
+      Row(children: [Expanded(child: TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone', border: OutlineInputBorder(), isDense: true))), const SizedBox(width: 6), Expanded(child: TextField(controller: locCtrl, decoration: const InputDecoration(labelText: 'Location', border: OutlineInputBorder(), isDense: true)))]), const SizedBox(height: 6),
+      DropdownButtonFormField<String>(value: orderType, decoration: const InputDecoration(labelText: 'Type', border: OutlineInputBorder(), isDense: true), items: ['Delivery', 'Pickup', 'Dine-in', 'Service'].map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => setState(() => orderType = v!)), const SizedBox(height: 10),
+
+      // Add items
+      const Text('ORDER ITEMS', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)), const SizedBox(height: 4),
+      TextField(controller: itemCtrl, decoration: const InputDecoration(labelText: 'Item name', border: OutlineInputBorder(), isDense: true)), const SizedBox(height: 4),
+      Row(children: [
+        Expanded(flex: 2, child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Price', border: OutlineInputBorder(), isDense: true))),
+        const SizedBox(width: 4),
+        Expanded(child: TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty', border: OutlineInputBorder(), isDense: true))),
+        const SizedBox(width: 4),
+        IconButton(icon: const Icon(Icons.add_circle, color: Colors.teal), onPressed: addItem),
+      ]),
+      if (items.isNotEmpty) ...[const SizedBox(height: 6), ...items.asMap().entries.map((e) => Card(child: ListTile(dense: true, title: Text(e.value['name'] ?? ''), subtitle: Text('${e.value['qty']} x UGX ${NumberFormat("#,###").format(e.value['price'])}'), trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text('UGX ${NumberFormat("#,###").format(e.value['total'])}', style: const TextStyle(fontWeight: FontWeight.bold)), IconButton(icon: const Icon(Icons.delete, size: 18, color: Colors.red), onPressed: () => remItem(e.key))]))))],
+
+      const SizedBox(height: 10),
+      if (orderType == 'Delivery') ...[
+        TextField(controller: deliveryFeeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Delivery Fee (UGX)', border: OutlineInputBorder(), isDense: true)), const SizedBox(height: 4),
+        TextField(controller: riderCtrl, decoration: const InputDecoration(labelText: 'Rider/Driver Name', border: OutlineInputBorder(), isDense: true)), const SizedBox(height: 4),
+        TextField(controller: riderPhoneCtrl, decoration: const InputDecoration(labelText: 'Rider Phone', border: OutlineInputBorder(), isDense: true)), const SizedBox(height: 4),
+      ],
+
+      DropdownButtonFormField<String>(value: payStatus, decoration: const InputDecoration(labelText: 'Payment', border: OutlineInputBorder(), isDense: true), items: ['Unpaid', 'Partial', 'Paid'].map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) => setState(() => payStatus = v!)), const SizedBox(height: 4),
+      TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder(), isDense: true), maxLines: 2), const SizedBox(height: 6),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Total: UGX ${NumberFormat("#,###").format(tot)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)), SizedBox(width: double.infinity, child: null)]),
+      const SizedBox(height: 8),
+      SizedBox(width: double.infinity, height: 45, child: ElevatedButton.icon(onPressed: save, icon: const Icon(Icons.save), label: const Text('Save Order'), style: ElevatedButton.styleFrom(backgroundColor: Colors.purple, foregroundColor: Colors.white))),
+      const SizedBox(height: 16),
+
+      // Order list
+      if (obox.isNotEmpty) const Text('ORDER LIST', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.grey)),
+      ...List.generate(obox.length, (i) {
+        var o = obox.getAt(i);
+        return Card(margin: const EdgeInsets.only(bottom: 6), child: ExpansionTile(
+          leading: CircleAvatar(backgroundColor: statusColor(o['status'] ?? 'Pending').withOpacity(0.15), child: Icon(o['type'] == 'Delivery' ? Icons.delivery_dining : Icons.store, color: statusColor(o['status'] ?? 'Pending'), size: 18)),
+          title: Text('${o['id']} - ${o['customer']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          subtitle: Text('${o['status']} | ${o['paymentStatus']} | UGX ${NumberFormat("#,###").format(o['total'] ?? 0)}', style: TextStyle(color: statusColor(o['status'] ?? 'Pending'), fontSize: 11)),
+          children: [
+            Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (o['phone'] != null) Text('📞 ${o['phone']}'),
+              if (o['location'] != null) Text('📍 ${o['location']}'),
+              Text('📋 ${o['type']}'),
+              const Divider(),
+              ...((o['items'] as List?) ?? []).map((it) => Text('• ${it['name']} x${it['qty']} — UGX ${NumberFormat("#,###").format(it['total'])}', style: const TextStyle(fontSize: 12))),
+              if ((o['deliveryFee'] ?? 0) > 0) Text('🚚 Delivery: UGX ${NumberFormat("#,###").format(o['deliveryFee'] ?? 0)}'),
+              if (o['rider'] != null) Text('🏍️ ${o['rider']} (${o['riderPhone'] ?? 'N/A'})'),
+              if (o['notes'] != null) Text('📝 ${o['notes']}'),
+              const SizedBox(height: 8),
+              Text('Status:', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              Wrap(spacing: 4, children: ['Pending','Confirmed','Preparing','Out for Delivery','Delivered','Picked Up','Cancelled'].map((s) => ChoiceChip(label: Text(s, style: TextStyle(fontSize: 10, color: o['status'] == s ? Colors.white : null)), selected: o['status'] == s, selectedColor: statusColor(s), onSelected: (_) => updateStatus(i, s))).toList()),
+              const SizedBox(height: 6),
+              Text('Payment:', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              Wrap(spacing: 4, children: ['Unpaid','Partial','Paid'].map((s) => ChoiceChip(label: Text(s, style: TextStyle(fontSize: 10, color: o['paymentStatus'] == s ? Colors.white : null)), selected: o['paymentStatus'] == s, selectedColor: s == 'Paid' ? Colors.green : s == 'Partial' ? Colors.orange : Colors.red, onSelected: (_) => updatePayStatus(i, s))).toList()),
+            ])),
+          ],
+        ));
+      }),
+    ])),
+  ]);
+
+  Widget _stat(String l, String v, Color c) => Column(children: [Text(v, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: c)), Text(l, style: const TextStyle(fontSize: 11, color: Colors.grey))]);
 }
