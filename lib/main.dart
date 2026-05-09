@@ -704,11 +704,11 @@ class _DebtorsScreenState extends State<DebtorsScreen> {
       'reason': reasonCtrl.text.trim().isEmpty ? 'Products' : reasonCtrl.text.trim(),
       'date': DateTime.now().toIso8601String(),
       'status': 'active',
-      'createdAt': FieldValue.serverTimestamp(),
+      'createdAt': DateTime.now().toIso8601String(),
       'payments': [],
     };
     debtorBox.add(data);
-    try { firestore.collection('debtors').add(data); } catch (_) {}
+  try { firestore.collection('debtors').add(data); } catch (_) {}
     nameCtrl.clear(); phoneCtrl.clear(); amountCtrl.clear(); reasonCtrl.clear();
     setState(() {});
   }
